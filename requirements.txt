@@ -1,4 +1,0 @@
-altair
-pandas
-streamlit
-huggingface_hub
