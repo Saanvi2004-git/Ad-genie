@@ -1,5 +1,5 @@
 ---
-pinned: true
+pinned: false
 ---
 ad-genie/
 │
