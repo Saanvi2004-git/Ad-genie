@@ -83,7 +83,7 @@ hf_client = InferenceClient(
 
 # =========  STEP 1: TOPIC + VISUAL ANALYSIS  =========
 
-ddef analyze_topic_and_visual(
+def analyze_topic_and_visual(
     topic: str, 
     visual_description: str,
     image_bytes: bytes = None,
