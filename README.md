@@ -4,7 +4,7 @@ emoji: 🧞‍♂️
 colorFrom: purple
 colorTo: pink
 sdk: streamlit
-sdk_version: 1.28.0
+sdk_version: 1.53.0
 app_file: streamlit.py
 pinned: false
 ---
