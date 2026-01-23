@@ -1,8 +1,5 @@
 streamlit>=1.32.0
-huggingface_hub>=0.20.0
-duckduckgo-search>=6.2.0
-Pillow>=10.0.0
-requests>=2.31.0
-numpy>=1.26.0
-pandas>=2.1.0
-python-dotenv>=1.0.0
+   huggingface_hub>=0.20.0
+   duckduckgo-search>=6.2.0
+   Pillow>=10.0.0
+   requests>=2.31.0
