@@ -217,13 +217,25 @@ if submitted:
     if vision_used:
         st.success("✅ AI Vision Model analyzed your image automatically!")
         # Show what vision saw (debug info)
-        if "vision_description" in result:
+        if result.get("vision_description"):
             with st.expander("🔍 What Vision AI Saw"):
                 st.write(result["vision_description"])
     else:
         st.info("ℹ️ Using manual description (vision model not used)")
         if image_bytes:
-            st.warning("⚠️ Vision analysis failed - check model status")
+            vision_error = result.get("vision_error")
+            if vision_error:
+                st.error(f"⚠️ Vision Error: {vision_error}")
+                
+                # Provide helpful suggestions
+                if "loading" in vision_error.lower():
+                    st.info("💡 **Tip:** The model is warming up. Try again in 30-60 seconds.")
+                elif "timeout" in vision_error.lower():
+                    st.info("💡 **Tip:** The model is busy. Try uploading a smaller image or try again later.")
+                elif "API" in vision_error:
+                    st.info("💡 **Tip:** Check that your HF_TOKEN has proper permissions at https://huggingface.co/settings/tokens")
+            else:
+                st.warning("⚠️ Vision analysis failed - check HF Space logs for details")
     
     # =========  DISPLAY RESULTS IN TABS  =========
     tab1, tab2, tab3, tab4 = st.tabs([
