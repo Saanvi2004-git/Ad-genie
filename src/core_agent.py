@@ -1,6 +1,5 @@
 import os
 import json
-import base64
 from typing import List, Dict, Any, Optional
 from io import BytesIO
 from collections import Counter
@@ -34,10 +33,8 @@ def get_color_name(rgb):
     """Convert RGB to human-readable color name"""
     r, g, b = rgb
     
-    # Convert to HSV for better color classification
     h, s, v = colorsys.rgb_to_hsv(r/255, g/255, b/255)
     
-    # Low saturation = grayscale
     if s < 0.15:
         if v > 0.85:
             return "white"
@@ -46,7 +43,6 @@ def get_color_name(rgb):
         else:
             return "gray"
     
-    # High saturation = colors
     h_degree = h * 360
     
     if h_degree < 20 or h_degree >= 340:
@@ -75,24 +71,19 @@ def analyze_image_locally(image_bytes: bytes) -> Dict[str, Any]:
     try:
         image = Image.open(BytesIO(image_bytes))
         
-        # Convert to RGB
         if image.mode != 'RGB':
             image = image.convert('RGB')
         
         original_size = image.size
         
-        # Resize for analysis
         analysis_img = image.copy()
         analysis_img.thumbnail((150, 150))
         
-        # Get pixel data
         pixels = list(analysis_img.getdata())
         
-        # Color analysis
         color_counter = Counter(pixels)
         dominant_colors = color_counter.most_common(10)
         
-        # Convert RGB to color names
         color_names = []
         for rgb, count in dominant_colors[:5]:
             color_name = get_color_name(rgb)
@@ -101,10 +92,8 @@ def analyze_image_locally(image_bytes: bytes) -> Dict[str, Any]:
             if len(color_names) >= 3:
                 break
         
-        # Brightness analysis
         brightness = sum([sum(p) / 3 for p in pixels[:100]]) / len(pixels[:100])
         
-        # Determine style from brightness and colors
         if brightness > 200:
             style = "bright, clean"
             mood = "energetic and modern"
@@ -118,13 +107,11 @@ def analyze_image_locally(image_bytes: bytes) -> Dict[str, Any]:
             style = "dark, dramatic"
             mood = "bold and elegant"
         
-        # Check if mostly grayscale
         if all(c in ["white", "black", "gray"] for c in color_names):
             color_desc = "monochrome with " + ", ".join(color_names)
         else:
             color_desc = ", ".join(color_names)
         
-        # Build description
         description = f"Product image with {color_desc} tones, {style} aesthetic, conveying a {mood} feeling. "
         description += f"Image dimensions: {original_size[0]}x{original_size[1]}px."
         
@@ -152,54 +139,39 @@ def analyze_image_with_vision_model(
 ) -> Dict[str, Any]:
     """
     Analyzes an image using a vision model from Hugging Face.
-    Uses the official InferenceClient for reliability.
-    
-    Args:
-        image_bytes: Raw image bytes
-        model_name: HF model to use
-        max_retries: Number of retry attempts
-        
-    Returns:
-        dict: {"description": str, "success": bool, "error": str}
+    Falls back to local analysis if API fails.
     """
     import time
     
     try:
-        # Open and validate image
         image = Image.open(BytesIO(image_bytes))
         
-        # Convert to RGB if needed
         if image.mode != "RGB":
             image = image.convert("RGB")
         
-        # Resize if too large (optimize for speed)
-        max_size = 384  # Smaller for faster processing
+        max_size = 384
         if max(image.size) > max_size:
             ratio = max_size / max(image.size)
             new_size = tuple(int(dim * ratio) for dim in image.size)
             image = image.resize(new_size, Image.Resampling.LANCZOS)
         
-        # Convert to bytes
         buffered = BytesIO()
         image.save(buffered, format="JPEG", quality=85)
         img_bytes = buffered.getvalue()
         
         print(f"[VISION] Processing {len(img_bytes)} bytes, size: {image.size}")
         
-        # Use InferenceClient (handles new API automatically)
         vision_client = InferenceClient(model=model_name, token=HF_TOKEN)
         
         for attempt in range(max_retries):
             try:
                 print(f"[VISION] Attempt {attempt + 1}/{max_retries}...")
                 
-                # Call image-to-text API
                 result = vision_client.image_to_text(img_bytes)
                 
                 print(f"[VISION] Raw result type: {type(result)}")
                 print(f"[VISION] Raw result: {result}")
                 
-                # Extract description from result
                 description = ""
                 if isinstance(result, str):
                     description = result.strip()
@@ -231,43 +203,17 @@ def analyze_image_with_vision_model(
             except Exception as e:
                 error_msg = str(e)
                 print(f"[VISION] Exception on attempt {attempt + 1}: {error_msg}")
-                print(f"[VISION] Exception type: {type(e).__name__}")
                 
-                # More detailed error info
-                import traceback
-                print(f"[VISION] Traceback:")
-                traceback.print_exc()
-                
-                # Check for specific errors
                 if "loading" in error_msg.lower() or "503" in error_msg:
                     if attempt < max_retries - 1:
                         wait = 15 * (attempt + 1)
                         print(f"[VISION] Model loading, waiting {wait}s...")
                         time.sleep(wait)
                         continue
-                    else:
-                        return {
-                            "description": None,
-                            "success": False,
-                            "error": "Model is warming up. Please wait 30 seconds and try again."
-                        }
-                elif "authorization" in error_msg.lower() or "token" in error_msg.lower():
-                    return {
-                        "description": None,
-                        "success": False,
-                        "error": f"Token error: {error_msg}. Check HF_TOKEN permissions."
-                    }
                 elif attempt < max_retries - 1:
                     time.sleep(5)
                     continue
-                else:
-                    return {
-                        "description": None,
-                        "success": False,
-                        "error": f"Vision API error: {error_msg[:200]}"
-                    }
         
-        # All retries failed - try local analysis as fallback
         print("[VISION] All API attempts failed, trying local analysis...")
         local_result = analyze_image_locally(image_bytes)
         
@@ -277,13 +223,11 @@ def analyze_image_with_vision_model(
             return {
                 "description": None,
                 "success": False,
-                "error": "All vision methods failed (API + local analysis)"
+                "error": "All vision methods failed"
             }
             
     except Exception as e:
         print(f"[VISION] Fatal error: {e}")
-        import traceback
-        traceback.print_exc()
         return {
             "description": None,
             "success": False,
@@ -295,9 +239,7 @@ def analyze_image_with_vision_model(
 
 def analyze_topic_and_visual(topic: str, visual_description: str) -> Dict[str, Any]:
     """
-    Returns a dict with:
-      - topic_semantics
-      - visual_aesthetic
+    Returns topic_semantics and visual_aesthetic
     """
     system_prompt = """
 You are a marketing strategist and multimodal analyst.
@@ -341,7 +283,6 @@ Rules:
 
         text = completion.choices[0].message.content.strip()
         
-        # Clean potential markdown code blocks
         if text.startswith("```json"):
             text = text.replace("```json", "").replace("```", "").strip()
         elif text.startswith("```"):
@@ -352,7 +293,6 @@ Rules:
     except json.JSONDecodeError as e:
         print("Raw model output (expected JSON):")
         print(text)
-        # Fallback response
         data = {
             "topic_semantics": {
                 "main_theme": topic[:50],
@@ -395,14 +335,7 @@ def fetch_news_snippets(query: str, max_results: int = 5) -> List[str]:
 
 def build_web_insight(query: str) -> Dict[str, Any]:
     """
-    Summarize recent news into:
-
-    {
-      "summary": "...",
-      "key_trends": ["...", "..."],
-      "sentiment": "positive/mixed/negative",
-      "sources": ["url1", "url2", ...]
-    }
+    Summarize recent news
     """
     try:
         snippets = fetch_news_snippets(query, max_results=5)
@@ -446,7 +379,6 @@ Rules:
 
         text = completion.choices[0].message.content.strip()
         
-        # Clean markdown
         if text.startswith("```json"):
             text = text.replace("```json", "").replace("```", "").strip()
         elif text.startswith("```"):
@@ -456,7 +388,6 @@ Rules:
         
     except (json.JSONDecodeError, Exception) as e:
         print(f"Error generating web insight: {e}")
-        # Fallback response
         data = {
             "summary": f"Current market analysis for {query}: Limited real-time data available. General interest in sustainable and innovative solutions continues to grow.",
             "key_trends": ["Sustainability focus", "Digital engagement", "Consumer awareness"],
@@ -475,12 +406,7 @@ def generate_content_strategy(
     web_insight: Dict[str, Any],
 ) -> Dict[str, Any]:
     """
-    Use the LLM to generate:
-    - audience persona
-    - 3 tweets
-    - blog concept + outline + summary
-    - short video script
-    Return as JSON dict.
+    Generate marketing strategy
     """
     system_prompt = """
 You are a senior digital marketing strategist.
@@ -545,7 +471,6 @@ Rules:
 
         text = completion.choices[0].message.content.strip()
         
-        # Clean markdown
         if text.startswith("```json"):
             text = text.replace("```json", "").replace("```", "").strip()
         elif text.startswith("```"):
@@ -555,7 +480,6 @@ Rules:
         
     except (json.JSONDecodeError, Exception) as e:
         print(f"Error generating strategy: {e}")
-        # Fallback strategy
         data = {
             "audience": {
                 "name": "Target Consumer",
@@ -592,31 +516,8 @@ def run_pipeline(
     vision_model: Optional[str] = None
 ) -> Dict[str, Any]:
     """
-    Full pipeline with vision support:
-
-    1) If image_bytes provided: Use vision model to generate description
-    2) Analyze topic + visual_description -> topic_semantics, visual_aesthetic
-    3) Build web_insight based on main_theme + subthemes
-    4) Generate content strategy from those three blocks
-
-    Args:
-        topic: Text description of the campaign
-        visual_description: Manual image description (fallback)
-        image_bytes: Raw image bytes for vision analysis
-        vision_model: Model name for vision (default: blip-image-captioning-large)
-        
-    Returns dict:
-    {
-      "topic_semantics": ...,
-      "visual_aesthetic": ...,
-      "web_insight": ...,
-      "strategy": ...,
-      "vision_used": bool,
-      "vision_description": str,
-      "vision_error": str
-    }
+    Full pipeline with vision support
     """
-    # Default vision model
     if vision_model is None:
         vision_model = "Salesforce/blip-image-captioning-large"
     
@@ -624,7 +525,6 @@ def run_pipeline(
     final_visual_desc = visual_description or "Generic product image"
     vision_error = None
     
-    # Step 1: Vision Analysis (if image provided)
     if image_bytes:
         try:
             print(f"Starting vision analysis with {len(image_bytes)} bytes using {vision_model}...")
@@ -637,26 +537,20 @@ def run_pipeline(
             else:
                 vision_error = vision_result["error"]
                 print(f"⚠ Vision analysis failed: {vision_error}")
-                # Keep using manual description or generic fallback
         except Exception as e:
             vision_error = str(e)
             print(f"⚠ Vision exception: {e}")
-            import traceback
-            traceback.print_exc()
     
-    # Step 2: Topic + Visual Analysis
     analysis = analyze_topic_and_visual(topic, final_visual_desc)
     topic_semantics = analysis.get("topic_semantics", {})
     visual_aesthetic = analysis.get("visual_aesthetic", {})
 
-    # Step 3: Web Intelligence
     main_theme = topic_semantics.get("main_theme", "")
     subthemes = topic_semantics.get("subthemes", [])
     query = (main_theme + " " + " ".join(subthemes)).strip()
 
     web_insight = build_web_insight(query or main_theme)
 
-    # Step 4: Content Strategy
     strategy = generate_content_strategy(
         topic_semantics=topic_semantics,
         visual_aesthetic=visual_aesthetic,
