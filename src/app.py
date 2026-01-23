@@ -7,13 +7,6 @@ from PIL import Image
 HF_TOKEN = os.getenv("HF_TOKEN")
 if not HF_TOKEN:
     st.error("⚠️ HF_TOKEN environment variable is not set.")
-    st.info("""
-    **To fix this:**
-    1. Go to Space Settings
-    2. Click 'Variables and secrets'
-    3. Add new secret: HF_TOKEN = your_huggingface_token
-    4. Restart the Space
-    """)
     st.stop()
 
 # Import core agent (must happen AFTER token check)
@@ -49,9 +42,9 @@ with st.sidebar:
         vision_model = st.selectbox(
             "Vision Model",
             [
-                "Salesforce/blip-image-captioning-large",  # ⭐ Recommended
-                "Salesforce/blip-image-captioning-base",   # Faster
-                "nlpconnect/vit-gpt2-image-captioning",   # Alternative
+                "Salesforce/blip-image-captioning-large",
+                "Salesforce/blip-image-captioning-base",
+                "nlpconnect/vit-gpt2-image-captioning",
             ],
             help="BLIP-large is most accurate, base is fastest"
         )
@@ -60,7 +53,7 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("**🤖 AI Models:**")
     st.markdown("- 🧠 LLaMA-3-8B (text)")
-    st.markdown("- 👁️ BLIP-2/LLaVA (vision)")
+    st.markdown("- 👁️ BLIP/ViT-GPT2 (vision)")
     st.markdown("- 🔍 DuckDuckGo (search)")
     
     st.markdown("---")
@@ -85,7 +78,7 @@ with st.form("input_form"):
         st.subheader("📝 Campaign Topic")
         topic = st.text_area(
             "Describe your product/campaign",
-            placeholder="Example: Eco-friendly reusable coffee cup for urban professionals who care about sustainability and want to reduce plastic waste",
+            placeholder="Example: Eco-friendly reusable coffee cup for urban professionals who care about sustainability",
             height=150,
             help="Be specific about your product, target audience, and campaign goals"
         )
@@ -98,7 +91,6 @@ with st.form("input_form"):
             help="Clear product photos work best (max 10MB)"
         )
         
-        # Show image preview
         if uploaded_file:
             try:
                 image = Image.open(uploaded_file)
@@ -106,7 +98,6 @@ with st.form("input_form"):
             except Exception as e:
                 st.error(f"Error loading image: {e}")
     
-    # Fallback manual description (only if vision disabled or no image)
     if not use_vision or not uploaded_file:
         st.subheader("✏️ Manual Image Description")
         st.caption("(Required if no image uploaded or vision disabled)")
@@ -118,7 +109,6 @@ with st.form("input_form"):
     else:
         visual_desc = None
     
-    # Submit button
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
         submitted = st.form_submit_button(
@@ -129,7 +119,6 @@ with st.form("input_form"):
 
 # =========  PROCESS WHEN SUBMITTED  =========
 if submitted:
-    # Validation
     if not topic.strip():
         st.error("❌ Campaign topic is required!")
         st.stop()
@@ -138,66 +127,47 @@ if submitted:
         st.error("❌ Please upload an image OR provide a manual description!")
         st.stop()
     
-    # ========== FIX: PROPER IMAGE BYTES EXTRACTION ==========
     image_bytes = None
     if uploaded_file and use_vision:
         try:
-            # CRITICAL FIX: Reset file pointer to beginning
             uploaded_file.seek(0)
-            # Read the bytes
             image_bytes = uploaded_file.read()
-            
-            # DEBUG: Show bytes info
             st.info(f"🔍 Debug: Image loaded, size: {len(image_bytes)} bytes")
             
-            # Validate it's actually image data
             if len(image_bytes) == 0:
                 st.warning("⚠️ Image file is empty, using manual description")
                 image_bytes = None
-            elif len(image_bytes) > 10 * 1024 * 1024:  # 10MB limit
-                st.warning("⚠️ Image too large (>10MB), using manual description")
-                image_bytes = None
-                
         except Exception as e:
             st.error(f"❌ Error reading image: {e}")
-            st.exception(e)
             image_bytes = None
-            st.warning("Using manual description fallback")
     
-    # Progress indicators
     with st.spinner("🔮 Ad Genie is working its magic..."):
         progress_bar = st.progress(0)
         status_text = st.empty()
         
         try:
-            # Step 1: Vision analysis
             if image_bytes:
                 status_text.text("🖼️ Analyzing product image with AI vision...")
             else:
                 status_text.text("📝 Using manual description...")
             progress_bar.progress(25)
             
-            # Step 2: Run pipeline
             status_text.text("🧠 Processing topic and context...")
             progress_bar.progress(50)
             
-            # CRITICAL: Pass image_bytes AND selected vision model
             result = run_pipeline(
                 topic=topic.strip(),
                 visual_description=visual_desc if not image_bytes else None,
                 image_bytes=image_bytes,
-                vision_model=vision_model if use_vision else None
+                vision_model=vision_model if (use_vision and image_bytes) else None
             )
             
-            # Step 3: Web intelligence
             status_text.text("🌐 Researching market trends...")
             progress_bar.progress(75)
             
-            # Step 4: Complete
             status_text.text("✅ Generating content strategy...")
             progress_bar.progress(100)
             
-            # Clear progress
             import time
             time.sleep(0.5)
             progress_bar.empty()
@@ -208,17 +178,14 @@ if submitted:
             st.exception(e)
             st.stop()
     
-    # Extract results
     topic_semantics = result.get("topic_semantics", {})
     visual_aesthetic = result.get("visual_aesthetic", {})
     web_insight = result.get("web_insight", {})
     strategy = result.get("strategy", {})
     vision_used = result.get("vision_used", False)
     
-    # Success message with detailed feedback
     if vision_used:
         st.success("✅ AI Vision Model analyzed your image automatically!")
-        # Show what vision saw (debug info)
         if result.get("vision_description"):
             with st.expander("🔍 What Vision AI Saw"):
                 st.write(result["vision_description"])
@@ -229,17 +196,11 @@ if submitted:
             if vision_error:
                 st.error(f"⚠️ Vision Error: {vision_error}")
                 
-                # Provide helpful suggestions
                 if "loading" in vision_error.lower():
                     st.info("💡 **Tip:** The model is warming up. Try again in 30-60 seconds.")
                 elif "timeout" in vision_error.lower():
                     st.info("💡 **Tip:** The model is busy. Try uploading a smaller image or try again later.")
-                elif "API" in vision_error:
-                    st.info("💡 **Tip:** Check that your HF_TOKEN has proper permissions at https://huggingface.co/settings/tokens")
-            else:
-                st.warning("⚠️ Vision analysis failed - check HF Space logs for details")
     
-    # =========  DISPLAY RESULTS IN TABS  =========
     tab1, tab2, tab3, tab4 = st.tabs([
         "📊 Analysis",
         "🎯 Strategy",
@@ -247,7 +208,6 @@ if submitted:
         "📄 Raw Data"
     ])
     
-    # --- TAB 1: ANALYSIS ---
     with tab1:
         col1, col2 = st.columns(2)
         
@@ -298,7 +258,6 @@ if submitted:
                     for url in sources:
                         st.markdown(f"- [{url}]({url})")
     
-    # --- TAB 2: STRATEGY ---
     with tab2:
         st.subheader("👥 Target Audience Persona")
         
@@ -329,7 +288,6 @@ if submitted:
         else:
             st.markdown("- No channels specified")
     
-    # --- TAB 3: CONTENT ---
     with tab3:
         col1, col2 = st.columns(2)
         
@@ -339,13 +297,10 @@ if submitted:
             
             if tweets:
                 for i, tweet in enumerate(tweets, 1):
-                    with st.container():
-                        st.markdown(f"**Post {i}:**")
-                        st.info(tweet)
-                        
-                        # Copy button (shows code block when clicked)
-                        if st.button(f"📋 Copy Post {i}", key=f"copy_tweet_{i}"):
-                            st.code(tweet, language=None)
+                    st.markdown(f"**Post {i}:**")
+                    st.info(tweet)
+                    if st.button(f"📋 Copy Post {i}", key=f"copy_tweet_{i}"):
+                        st.code(tweet, language=None)
             else:
                 st.warning("No social media posts generated")
         
@@ -382,12 +337,10 @@ if submitted:
         else:
             st.markdown("- No video script generated")
     
-    # --- TAB 4: RAW DATA ---
     with tab4:
         st.subheader("📦 Complete JSON Output")
         st.json(result)
         
-        # Download button
         json_str = json.dumps(result, indent=2)
         st.download_button(
             label="⬇️ Download Full Results (JSON)",
@@ -396,7 +349,6 @@ if submitted:
             mime="application/json"
         )
 
-# =========  FOOTER  =========
 st.markdown("---")
 st.markdown(
     """
@@ -409,22 +361,3 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
-
-# Add to sidebar for testing
-st.markdown("---")
-if st.button("🧪 Test Local Vision"):
-    if uploaded_file:
-        uploaded_file.seek(0)
-        test_bytes = uploaded_file.read()
-        
-        from core_agent import analyze_image_locally
-        result = analyze_image_locally(test_bytes)
-        
-        if result["success"]:
-            st.success("✅ Local vision working!")
-            st.write(result["description"])
-        else:
-            st.error(f"❌ Error: {result['error']}")
-    else:
-        st.warning("Upload an image first")
-```
