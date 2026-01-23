@@ -463,5 +463,6 @@ def run_pipeline(
         "visual_aesthetic": visual_aesthetic,
         "web_insight": web_insight,
         "strategy": strategy,
-        "vision_used": vision_used
+        "vision_used": vision_used,
+        "vision_description": final_visual_desc if vision_used else None
     }
