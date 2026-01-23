@@ -443,7 +443,8 @@ Rules:
 def run_pipeline(
     topic: str, 
     visual_description: Optional[str] = None,
-    image_bytes: Optional[bytes] = None
+    image_bytes: Optional[bytes] = None,
+    vision_model: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Full pipeline with vision support:
@@ -457,6 +458,7 @@ def run_pipeline(
         topic: Text description of the campaign
         visual_description: Manual image description (fallback)
         image_bytes: Raw image bytes for vision analysis
+        vision_model: Model name for vision (default: blip-image-captioning-large)
         
     Returns dict:
     {
@@ -464,9 +466,15 @@ def run_pipeline(
       "visual_aesthetic": ...,
       "web_insight": ...,
       "strategy": ...,
-      "vision_used": bool
+      "vision_used": bool,
+      "vision_description": str,
+      "vision_error": str
     }
     """
+    # Default vision model
+    if vision_model is None:
+        vision_model = "Salesforce/blip-image-captioning-large"
+    
     vision_used = False
     final_visual_desc = visual_description or "Generic product image"
     vision_error = None
@@ -474,8 +482,8 @@ def run_pipeline(
     # Step 1: Vision Analysis (if image provided)
     if image_bytes:
         try:
-            print(f"Starting vision analysis with {len(image_bytes)} bytes...")
-            vision_result = analyze_image_with_vision_model(image_bytes)
+            print(f"Starting vision analysis with {len(image_bytes)} bytes using {vision_model}...")
+            vision_result = analyze_image_with_vision_model(image_bytes, model_name=vision_model)
             
             if vision_result["success"] and vision_result["description"]:
                 final_visual_desc = vision_result["description"]
