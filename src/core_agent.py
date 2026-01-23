@@ -69,8 +69,12 @@ def analyze_image_with_vision_model(
         print(f"Processed image size: {len(img_bytes)} bytes, dimensions: {image.size}")
         
         # Call Hugging Face Inference API with retries
-        API_URL = f"https://api-inference.huggingface.co/models/{model_name}"
-        headers = {"Authorization": f"Bearer {HF_TOKEN}"}
+        # NEW ENDPOINT: https://router.huggingface.co (replaces api-inference.huggingface.co)
+        API_URL = f"https://router.huggingface.co/models/{model_name}"
+        headers = {
+            "Authorization": f"Bearer {HF_TOKEN}",
+            "Content-Type": "image/jpeg"
+        }
         
         for attempt in range(max_retries):
             try:
