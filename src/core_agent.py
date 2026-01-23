@@ -3,6 +3,8 @@ import json
 import base64
 from typing import List, Dict, Any, Optional
 from io import BytesIO
+from collections import Counter
+import colorsys
 
 import requests
 from huggingface_hub import InferenceClient
@@ -27,6 +29,121 @@ hf_client = InferenceClient(
 
 
 # =========  VISION MODEL INTEGRATION  =========
+
+def get_color_name(rgb):
+    """Convert RGB to human-readable color name"""
+    r, g, b = rgb
+    
+    # Convert to HSV for better color classification
+    h, s, v = colorsys.rgb_to_hsv(r/255, g/255, b/255)
+    
+    # Low saturation = grayscale
+    if s < 0.15:
+        if v > 0.85:
+            return "white"
+        elif v < 0.15:
+            return "black"
+        else:
+            return "gray"
+    
+    # High saturation = colors
+    h_degree = h * 360
+    
+    if h_degree < 20 or h_degree >= 340:
+        return "red"
+    elif h_degree < 45:
+        return "orange"
+    elif h_degree < 70:
+        return "yellow"
+    elif h_degree < 155:
+        return "green"
+    elif h_degree < 200:
+        return "cyan"
+    elif h_degree < 260:
+        return "blue"
+    elif h_degree < 320:
+        return "purple"
+    else:
+        return "pink"
+
+
+def analyze_image_locally(image_bytes: bytes) -> Dict[str, Any]:
+    """
+    Analyze image using pure Python/Pillow (no API calls).
+    Fallback when HF vision models fail.
+    """
+    try:
+        image = Image.open(BytesIO(image_bytes))
+        
+        # Convert to RGB
+        if image.mode != 'RGB':
+            image = image.convert('RGB')
+        
+        original_size = image.size
+        
+        # Resize for analysis
+        analysis_img = image.copy()
+        analysis_img.thumbnail((150, 150))
+        
+        # Get pixel data
+        pixels = list(analysis_img.getdata())
+        
+        # Color analysis
+        color_counter = Counter(pixels)
+        dominant_colors = color_counter.most_common(10)
+        
+        # Convert RGB to color names
+        color_names = []
+        for rgb, count in dominant_colors[:5]:
+            color_name = get_color_name(rgb)
+            if color_name not in color_names:
+                color_names.append(color_name)
+            if len(color_names) >= 3:
+                break
+        
+        # Brightness analysis
+        brightness = sum([sum(p) / 3 for p in pixels[:100]]) / len(pixels[:100])
+        
+        # Determine style from brightness and colors
+        if brightness > 200:
+            style = "bright, clean"
+            mood = "energetic and modern"
+        elif brightness > 150:
+            style = "well-lit, balanced"
+            mood = "professional and approachable"
+        elif brightness > 100:
+            style = "neutral tones"
+            mood = "sophisticated and premium"
+        else:
+            style = "dark, dramatic"
+            mood = "bold and elegant"
+        
+        # Check if mostly grayscale
+        if all(c in ["white", "black", "gray"] for c in color_names):
+            color_desc = "monochrome with " + ", ".join(color_names)
+        else:
+            color_desc = ", ".join(color_names)
+        
+        # Build description
+        description = f"Product image with {color_desc} tones, {style} aesthetic, conveying a {mood} feeling. "
+        description += f"Image dimensions: {original_size[0]}x{original_size[1]}px."
+        
+        print(f"[LOCAL VISION] Generated description: {description}")
+        
+        return {
+            "description": description,
+            "success": True,
+            "error": None
+        }
+        
+    except Exception as e:
+        print(f"[LOCAL VISION] Error: {e}")
+        return {
+            "description": None,
+            "success": False,
+            "error": str(e)
+        }
+
 
 def analyze_image_with_vision_model(
     image_bytes: bytes, 
@@ -79,13 +196,20 @@ def analyze_image_with_vision_model(
                 # Call image-to-text API
                 result = vision_client.image_to_text(img_bytes)
                 
+                print(f"[VISION] Raw result type: {type(result)}")
                 print(f"[VISION] Raw result: {result}")
                 
                 # Extract description from result
+                description = ""
                 if isinstance(result, str):
                     description = result.strip()
                 elif isinstance(result, dict):
                     description = result.get("generated_text", "")
+                elif isinstance(result, list) and len(result) > 0:
+                    if isinstance(result[0], dict):
+                        description = result[0].get("generated_text", "")
+                    else:
+                        description = str(result[0])
                 else:
                     description = str(result)
                 
@@ -99,11 +223,20 @@ def analyze_image_with_vision_model(
                         "error": None
                     }
                 else:
-                    print(f"[VISION] Empty description received")
+                    print(f"[VISION] Empty or invalid description: '{description}'")
+                    if attempt < max_retries - 1:
+                        time.sleep(3)
+                        continue
                     
             except Exception as e:
                 error_msg = str(e)
-                print(f"[VISION] Attempt {attempt + 1} failed: {error_msg}")
+                print(f"[VISION] Exception on attempt {attempt + 1}: {error_msg}")
+                print(f"[VISION] Exception type: {type(e).__name__}")
+                
+                # More detailed error info
+                import traceback
+                print(f"[VISION] Traceback:")
+                traceback.print_exc()
                 
                 # Check for specific errors
                 if "loading" in error_msg.lower() or "503" in error_msg:
@@ -118,6 +251,12 @@ def analyze_image_with_vision_model(
                             "success": False,
                             "error": "Model is warming up. Please wait 30 seconds and try again."
                         }
+                elif "authorization" in error_msg.lower() or "token" in error_msg.lower():
+                    return {
+                        "description": None,
+                        "success": False,
+                        "error": f"Token error: {error_msg}. Check HF_TOKEN permissions."
+                    }
                 elif attempt < max_retries - 1:
                     time.sleep(5)
                     continue
@@ -125,15 +264,21 @@ def analyze_image_with_vision_model(
                     return {
                         "description": None,
                         "success": False,
-                        "error": f"Vision API error: {error_msg}"
+                        "error": f"Vision API error: {error_msg[:200]}"
                     }
         
-        # All retries failed
-        return {
-            "description": None,
-            "success": False,
-            "error": "All vision attempts failed. Try a different model."
-        }
+        # All retries failed - try local analysis as fallback
+        print("[VISION] All API attempts failed, trying local analysis...")
+        local_result = analyze_image_locally(image_bytes)
+        
+        if local_result["success"]:
+            return local_result
+        else:
+            return {
+                "description": None,
+                "success": False,
+                "error": "All vision methods failed (API + local analysis)"
+            }
             
     except Exception as e:
         print(f"[VISION] Fatal error: {e}")
