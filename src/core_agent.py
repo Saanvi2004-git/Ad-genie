@@ -30,18 +30,22 @@ hf_client = InferenceClient(
 
 def analyze_image_with_vision_model(
     image_bytes: bytes, 
-    model_name: str = "Salesforce/blip2-opt-2.7b"
-) -> str:
+    model_name: str = "Salesforce/blip2-opt-2.7b",
+    max_retries: int = 3
+) -> Dict[str, Any]:
     """
     Analyzes an image using a vision model from Hugging Face.
     
     Args:
         image_bytes: Raw image bytes
         model_name: HF model to use (default: BLIP-2)
+        max_retries: Number of retry attempts for model loading
         
     Returns:
-        str: Detailed description of the image
+        dict: {"description": str, "success": bool, "error": str}
     """
+    import time
+    
     try:
         # Open and validate image
         image = Image.open(BytesIO(image_bytes))
@@ -51,7 +55,7 @@ def analyze_image_with_vision_model(
             image = image.convert("RGB")
         
         # Resize if too large (to avoid timeout/memory issues)
-        max_size = 1024
+        max_size = 512  # Reduced for faster processing
         if max(image.size) > max_size:
             ratio = max_size / max(image.size)
             new_size = tuple(int(dim * ratio) for dim in image.size)
@@ -59,47 +63,116 @@ def analyze_image_with_vision_model(
         
         # Convert to bytes for API
         buffered = BytesIO()
-        image.save(buffered, format="JPEG")
+        image.save(buffered, format="JPEG", quality=85)
         img_bytes = buffered.getvalue()
         
-        # Call Hugging Face Inference API
+        print(f"Processed image size: {len(img_bytes)} bytes, dimensions: {image.size}")
+        
+        # Call Hugging Face Inference API with retries
         API_URL = f"https://api-inference.huggingface.co/models/{model_name}"
         headers = {"Authorization": f"Bearer {HF_TOKEN}"}
         
-        response = requests.post(API_URL, headers=headers, data=img_bytes, timeout=30)
+        for attempt in range(max_retries):
+            try:
+                print(f"Vision API attempt {attempt + 1}/{max_retries}...")
+                response = requests.post(
+                    API_URL, 
+                    headers=headers, 
+                    data=img_bytes, 
+                    timeout=60  # Increased timeout
+                )
+                
+                print(f"Vision API status: {response.status_code}")
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    print(f"Vision API response: {result}")
+                    
+                    # Handle different response formats
+                    description = None
+                    if isinstance(result, list) and len(result) > 0:
+                        # BLIP-2 format
+                        description = result[0].get("generated_text", "")
+                    elif isinstance(result, dict):
+                        # Alternative format
+                        description = result.get("generated_text") or result.get("caption") or result.get("text")
+                    
+                    if description and len(description.strip()) > 0:
+                        # Enhance description with context
+                        enhanced_desc = f"Product image showing: {description.strip()}."
+                        enhanced_desc += f" Image is {image.size[0]}x{image.size[1]} pixels."
+                        
+                        return {
+                            "description": enhanced_desc,
+                            "success": True,
+                            "error": None
+                        }
+                    else:
+                        print(f"Empty description received: {result}")
+                        
+                elif response.status_code == 503:
+                    # Model is loading - wait and retry
+                    wait_time = 10 * (attempt + 1)  # Exponential backoff
+                    print(f"Model loading, waiting {wait_time} seconds before retry...")
+                    if attempt < max_retries - 1:
+                        time.sleep(wait_time)
+                        continue
+                    else:
+                        return {
+                            "description": None,
+                            "success": False,
+                            "error": "Model is loading. Please try again in 30 seconds."
+                        }
+                else:
+                    error_data = response.json() if response.headers.get('content-type') == 'application/json' else {"error": response.text}
+                    error_msg = error_data.get("error", "Unknown error")
+                    print(f"Vision API error ({response.status_code}): {error_msg}")
+                    
+                    return {
+                        "description": None,
+                        "success": False,
+                        "error": f"API error: {error_msg}"
+                    }
+                    
+            except requests.Timeout:
+                print(f"Request timeout on attempt {attempt + 1}")
+                if attempt < max_retries - 1:
+                    time.sleep(5)
+                    continue
+                else:
+                    return {
+                        "description": None,
+                        "success": False,
+                        "error": "Request timeout - model may be overloaded"
+                    }
+            except Exception as req_e:
+                print(f"Request error: {req_e}")
+                if attempt < max_retries - 1:
+                    time.sleep(5)
+                    continue
+                else:
+                    return {
+                        "description": None,
+                        "success": False,
+                        "error": f"Request failed: {str(req_e)}"
+                    }
         
-        if response.status_code == 200:
-            result = response.json()
-            
-            # Handle different response formats
-            if isinstance(result, list) and len(result) > 0:
-                # BLIP-2 format
-                description = result[0].get("generated_text", "")
-            elif isinstance(result, dict):
-                # Alternative format
-                description = result.get("generated_text", result.get("caption", ""))
-            else:
-                description = str(result)
-            
-            # Enhance description with additional context
-            enhanced_desc = f"Product image showing: {description.strip()}"
-            
-            # Add image properties
-            enhanced_desc += f"\nImage dimensions: {image.size[0]}x{image.size[1]} pixels"
-            
-            return enhanced_desc
-            
-        elif response.status_code == 503:
-            # Model is loading
-            return "Vision model is currently loading. Using fallback description: A product image suitable for marketing purposes."
-        else:
-            error_msg = response.json().get("error", "Unknown error")
-            print(f"Vision API error ({response.status_code}): {error_msg}")
-            return "Unable to analyze image automatically. Please provide manual description."
+        # All retries exhausted
+        return {
+            "description": None,
+            "success": False,
+            "error": "All retry attempts failed"
+        }
             
     except Exception as e:
         print(f"Error in vision analysis: {e}")
-        return f"Error analyzing image: {str(e)}. Please provide manual description."
+        import traceback
+        traceback.print_exc()
+        return {
+            "description": None,
+            "success": False,
+            "error": f"Image processing error: {str(e)}"
+        }
 
 
 # =========  STEP 1: TOPIC + VISUAL ANALYSIS  =========
@@ -425,19 +498,27 @@ def run_pipeline(
     """
     vision_used = False
     final_visual_desc = visual_description or "Generic product image"
+    vision_error = None
     
     # Step 1: Vision Analysis (if image provided)
     if image_bytes:
         try:
-            vision_description = analyze_image_with_vision_model(image_bytes)
-            if vision_description and "Error" not in vision_description:
-                final_visual_desc = vision_description
+            print(f"Starting vision analysis with {len(image_bytes)} bytes...")
+            vision_result = analyze_image_with_vision_model(image_bytes)
+            
+            if vision_result["success"] and vision_result["description"]:
+                final_visual_desc = vision_result["description"]
                 vision_used = True
-                print(f"✓ Vision analysis complete: {vision_description[:100]}...")
+                print(f"✓ Vision analysis successful: {final_visual_desc[:100]}...")
             else:
-                print(f"⚠ Vision analysis failed, using fallback")
+                vision_error = vision_result["error"]
+                print(f"⚠ Vision analysis failed: {vision_error}")
+                # Keep using manual description or generic fallback
         except Exception as e:
-            print(f"⚠ Vision error: {e}, using fallback description")
+            vision_error = str(e)
+            print(f"⚠ Vision exception: {e}")
+            import traceback
+            traceback.print_exc()
     
     # Step 2: Topic + Visual Analysis
     analysis = analyze_topic_and_visual(topic, final_visual_desc)
@@ -464,5 +545,6 @@ def run_pipeline(
         "web_insight": web_insight,
         "strategy": strategy,
         "vision_used": vision_used,
-        "vision_description": final_visual_desc if vision_used else None
+        "vision_description": final_visual_desc if vision_used else None,
+        "vision_error": vision_error
     }
