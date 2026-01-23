@@ -409,3 +409,50 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
+
+# Add to sidebar for testing
+st.markdown("---")
+if st.button("🧪 Test Local Vision"):
+    if uploaded_file:
+        uploaded_file.seek(0)
+        test_bytes = uploaded_file.read()
+        
+        from core_agent import analyze_image_locally
+        result = analyze_image_locally(test_bytes)
+        
+        if result["success"]:
+            st.success("✅ Local vision working!")
+            st.write(result["description"])
+        else:
+            st.error(f"❌ Error: {result['error']}")
+    else:
+        st.warning("Upload an image first")
+```
+
+---
+
+## 📊 **EXPECTED BEHAVIOR NOW**
+
+### **Scenario 1: HF API Works**
+```
+[VISION] Attempt 1/2...
+[VISION] Raw result: a white earbud on black surface
+[VISION] ✓ Success: Product image showing: a white earbud...
+✅ AI Vision Model analyzed your image automatically!
+```
+
+### **Scenario 2: HF API Fails → Local Fallback**
+```
+[VISION] Attempt 1/2...
+[VISION] Exception: API error
+[VISION] Attempt 2/2...
+[VISION] Exception: API error
+[VISION] All API attempts failed, trying local analysis...
+[LOCAL VISION] Generated description: Product image with white, black...
+✅ AI Vision Model analyzed your image automatically!
+```
+
+### **Scenario 3: Everything Fails → Manual**
+```
+⚠️ Vision Error: All vision methods failed
+ℹ️ Using manual description (vision model not used)
