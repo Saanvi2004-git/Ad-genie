@@ -49,12 +49,13 @@ with st.sidebar:
         vision_model = st.selectbox(
             "Vision Model",
             [
-                "Salesforce/blip2-opt-2.7b",
-                "llava-hf/llava-1.5-7b-hf"
+                "Salesforce/blip-image-captioning-large",  # ⭐ Recommended
+                "Salesforce/blip-image-captioning-base",   # Faster
+                "nlpconnect/vit-gpt2-image-captioning",   # Alternative
             ],
-            help="BLIP-2 is faster, LLaVA is more accurate"
+            help="BLIP-large is most accurate, base is fastest"
         )
-        st.info(f"📊 Using: **{vision_model.split('/')[1]}**")
+        st.info(f"📊 Using: **{vision_model.split('/')[-1]}**")
     
     st.markdown("---")
     st.markdown("**🤖 AI Models:**")
@@ -180,11 +181,12 @@ if submitted:
             status_text.text("🧠 Processing topic and context...")
             progress_bar.progress(50)
             
-            # CRITICAL: Pass image_bytes correctly
+            # CRITICAL: Pass image_bytes AND selected vision model
             result = run_pipeline(
                 topic=topic.strip(),
                 visual_description=visual_desc if not image_bytes else None,
-                image_bytes=image_bytes  # This should NOT be None if uploaded
+                image_bytes=image_bytes,
+                vision_model=vision_model if use_vision else None
             )
             
             # Step 3: Web intelligence
