@@ -137,16 +137,31 @@ if submitted:
         st.error("❌ Please upload an image OR provide a manual description!")
         st.stop()
     
-    # Read image bytes if uploaded
+    # ========== FIX: PROPER IMAGE BYTES EXTRACTION ==========
     image_bytes = None
-    if uploaded_file:
+    if uploaded_file and use_vision:
         try:
-            # Reset file pointer
+            # CRITICAL FIX: Reset file pointer to beginning
             uploaded_file.seek(0)
+            # Read the bytes
             image_bytes = uploaded_file.read()
+            
+            # DEBUG: Show bytes info
+            st.info(f"🔍 Debug: Image loaded, size: {len(image_bytes)} bytes")
+            
+            # Validate it's actually image data
+            if len(image_bytes) == 0:
+                st.warning("⚠️ Image file is empty, using manual description")
+                image_bytes = None
+            elif len(image_bytes) > 10 * 1024 * 1024:  # 10MB limit
+                st.warning("⚠️ Image too large (>10MB), using manual description")
+                image_bytes = None
+                
         except Exception as e:
-            st.error(f"Error reading image: {e}")
-            st.stop()
+            st.error(f"❌ Error reading image: {e}")
+            st.exception(e)
+            image_bytes = None
+            st.warning("Using manual description fallback")
     
     # Progress indicators
     with st.spinner("🔮 Ad Genie is working its magic..."):
@@ -155,17 +170,21 @@ if submitted:
         
         try:
             # Step 1: Vision analysis
-            status_text.text("🖼️ Analyzing product image...")
+            if image_bytes:
+                status_text.text("🖼️ Analyzing product image with AI vision...")
+            else:
+                status_text.text("📝 Using manual description...")
             progress_bar.progress(25)
             
             # Step 2: Run pipeline
             status_text.text("🧠 Processing topic and context...")
             progress_bar.progress(50)
             
+            # CRITICAL: Pass image_bytes correctly
             result = run_pipeline(
                 topic=topic.strip(),
-                visual_description=visual_desc,
-                image_bytes=image_bytes
+                visual_description=visual_desc if not image_bytes else None,
+                image_bytes=image_bytes  # This should NOT be None if uploaded
             )
             
             # Step 3: Web intelligence
@@ -194,11 +213,17 @@ if submitted:
     strategy = result.get("strategy", {})
     vision_used = result.get("vision_used", False)
     
-    # Success message
+    # Success message with detailed feedback
     if vision_used:
         st.success("✅ AI Vision Model analyzed your image automatically!")
+        # Show what vision saw (debug info)
+        if "vision_description" in result:
+            with st.expander("🔍 What Vision AI Saw"):
+                st.write(result["vision_description"])
     else:
         st.info("ℹ️ Using manual description (vision model not used)")
+        if image_bytes:
+            st.warning("⚠️ Vision analysis failed - check model status")
     
     # =========  DISPLAY RESULTS IN TABS  =========
     tab1, tab2, tab3, tab4 = st.tabs([
