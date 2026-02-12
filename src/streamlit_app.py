@@ -1,56 +1,108 @@
 import os
 import json
+import time
 import streamlit as st
 from PIL import Image
 
-# HF token check (unchanged)
+# =========  ENVIRONMENT CHECK  =========
 HF_TOKEN = os.getenv("HF_TOKEN")
 if not HF_TOKEN:
-    st.error("HF_TOKEN environment variable is not set.")
+    st.error("⚠️ HF_TOKEN environment variable is not set. Please set it to use the AI models.")
     st.stop()
 
-from core_agent import run_pipeline
+# Import core agent (must happen AFTER token check)
+try:
+    from core_agent import run_pipeline
+except ImportError:
+    # If running from src/ directly or via streamlit run src/app.py
+    from .core_agent import run_pipeline
 
-st.set_page_config(page_title="Ad Genie - Multi-Modal Marketing AI", layout="wide")
+# =========  PAGE CONFIG  =========
+st.set_page_config(
+    page_title="Ad Genie - Multi-Modal Marketing AI",
+    page_icon="🧞‍♂️",
+    layout="wide"
+)
 
+# =========  STYLING  =========
+st.markdown("""
+    <style>
+    .main {
+        background-color: #f5f7f9;
+    }
+    .stButton>button {
+        border-radius: 5px;
+        height: 3em;
+        width: 100%;
+    }
+    .stExpander {
+        border: 1px solid #e1e4e8;
+        border-radius: 5px;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+# =========  HEADER  =========
 st.title("🧞‍♂️ Ad Genie: Where Marketing Meets Magic")
 st.markdown("""
-Upload a product image and describe your campaign. Ad Genie will:
-1. 🖼️ Analyze your product image automatically
-2. 🌐 Research market trends and competitors
-3. ✍️ Generate tweets, blog concepts, and video scripts
+Ad Genie is a multi-modal AI agent designed to automate the generation of marketing campaigns. 
+Simply upload a product image and describe your campaign goals, and the genie will do the rest!
 """)
 
-# Sidebar for settings
+# =========  SIDEBAR SETTINGS  =========
 with st.sidebar:
-    st.header("⚙️ Settings")
-    use_vision = st.checkbox("Use AI Vision Model", value=True, 
-                             help="Uncheck to manually describe image instead")
+    st.header("⚙️ Settings & Models")
+    
+    use_vision = st.checkbox(
+        "Use AI Vision Model", 
+        value=True,
+        help="Enable to let AI analyze your image automatically. Disable to provide a manual description."
+    )
     
     if use_vision:
         vision_model = st.selectbox(
             "Vision Model",
-            ["Salesforce/blip2-opt-2.7b", "llava-hf/llava-1.5-7b-hf"],
-            help="BLIP-2 is faster, LLaVA is more accurate"
+            [
+                "Salesforce/blip-image-captioning-large",
+                "llava-hf/llava-1.5-7b-hf",
+                "Salesforce/blip-image-captioning-base",
+                "nlpconnect/vit-gpt2-image-captioning",
+            ],
+            help="BLIP-large is balanced, LLaVA is more accurate but may take longer to load."
         )
+        st.info(f"📊 Active Vision AI: **{vision_model.split('/')[-1]}**")
     
     st.markdown("---")
-    st.markdown("**Free Models Used:**")
-    st.markdown("- 🧠 LLaMA-3-8B (text)")
-    st.markdown("- 👁️ BLIP-2/LLaVA (vision)")
-    st.markdown("- 🔍 DuckDuckGo (search)")
+    st.markdown("**🤖 Powered By:**")
+    st.markdown("- 🧠 **LLaMA-3-8B** (Text Strategy)")
+    st.markdown("- 👁️ **BLIP/LLaVA** (Image Analysis)")
+    st.markdown("- 🔍 **DuckDuckGo** (Market Trends)")
+    
+    st.markdown("---")
+    st.markdown("**📚 Project Info**")
+    st.markdown("""
+    **Final Year Major Project**  
+    *KMIT CSE 2025-26*
+    
+    **Team Members:**
+    - K Saanvi
+    - M Divya Bharathi
+    - Arekanti Mercy
+    - Chavan Supriya
+    - Nenavath Sreelatha
+    """)
 
-# Main input form
+# =========  MAIN INPUT FORM  =========
 with st.form("input_form"):
     col1, col2 = st.columns([1, 1])
     
     with col1:
         st.subheader("📝 Campaign Topic")
         topic = st.text_area(
-            "Describe your product/campaign",
+            "Describe your product or campaign",
             placeholder="Example: Eco-friendly reusable coffee cup for urban professionals who care about sustainability",
-            height=150,
-            help="Be specific about your product, target audience, and goals"
+            height=180,
+            help="Be specific about your product, target audience, and campaign goals for better results."
         )
     
     with col2:
@@ -61,184 +113,250 @@ with st.form("input_form"):
             help="Clear product photos work best (max 10MB)"
         )
         
-        # Show image preview
         if uploaded_file:
-            image = Image.open(uploaded_file)
-            st.image(image, caption="Uploaded Image", use_container_width=True)
+            try:
+                # Preview image
+                image = Image.open(uploaded_file)
+                st.image(image, caption="Uploaded Image Preview", use_container_width=True)
+            except Exception as e:
+                st.error(f"Error displaying image: {e}")
     
-    # Fallback manual description (only if vision disabled or no image)
+    # Manual description fallback if vision is off or no image
     if not use_vision or not uploaded_file:
-        st.subheader("✏️ Manual Image Description (Fallback)")
+        st.subheader("✏️ Manual Image Description")
+        st.caption("(Required if no image is uploaded or vision model is disabled)")
         visual_desc = st.text_area(
-            "Describe the product image",
-            placeholder="Example: Matte green reusable cup on wooden desk with laptop, minimalist style, soft natural lighting",
+            "Describe the product visuals manually",
+            placeholder="Example: Matte green reusable cup on a wooden desk with a minimalist aesthetic, soft natural lighting.",
             height=100
         )
     else:
         visual_desc = None
     
-    submitted = st.form_submit_button("✨ Generate Campaign", type="primary", use_container_width=True)
+    st.markdown("<br>", unsafe_allow_html=True)
+    submitted = st.form_submit_button(
+        "✨ Generate Campaign Magic",
+        type="primary",
+        use_container_width=True
+    )
 
-# Process when submitted
+# =========  PROCESS WHEN SUBMITTED  =========
 if submitted:
+    # Validations
     if not topic.strip():
-        st.error("❌ Campaign topic is required!")
-    elif not uploaded_file and not visual_desc:
-        st.error("❌ Please upload an image OR provide a manual description!")
-    else:
-        # Read image bytes if uploaded
-        image_bytes = None
-        if uploaded_file:
+        st.error("❌ Please provide a campaign topic!")
+        st.stop()
+    
+    if not uploaded_file and not visual_desc:
+        st.error("❌ Please upload an image OR provide a manual visual description!")
+        st.stop()
+    
+    # Prepare image data
+    image_bytes = None
+    if uploaded_file and use_vision:
+        try:
+            uploaded_file.seek(0)
             image_bytes = uploaded_file.read()
+            if len(image_bytes) == 0:
+                st.warning("⚠️ Uploaded image file appears to be empty. Using manual description.")
+                image_bytes = None
+        except Exception as e:
+            st.error(f"❌ Error reading image: {e}")
+            image_bytes = None
+    
+    # Execute Pipeline
+    with st.spinner("🔮 Ad Genie is working its magic..."):
+        # Status indicators
+        progress_bar = st.progress(0)
+        status_text = st.empty()
         
-        with st.spinner("🔮 Ad Genie is working its magic..."):
-            # Progress bar for user feedback
-            progress_bar = st.progress(0)
-            status_text = st.empty()
-            
-            status_text.text("🖼️ Analyzing product image...")
+        try:
+            status_text.text("🖼️ Analyzing product visuals...")
             progress_bar.progress(25)
             
-            # Run pipeline
+            status_text.text("🌐 Researching market intelligence...")
+            progress_bar.progress(50)
+            
+            # Call the agent
             result = run_pipeline(
                 topic=topic.strip(),
                 visual_description=visual_desc,
-                image_bytes=image_bytes
+                image_bytes=image_bytes,
+                vision_model=vision_model if (use_vision and image_bytes) else None
             )
             
-            status_text.text("🌐 Researching market trends...")
-            progress_bar.progress(50)
-            
-            status_text.text("✍️ Generating content strategy...")
+            status_text.text("✍️ Crafting content strategy...")
             progress_bar.progress(75)
             
-            status_text.text("✅ Complete!")
+            status_text.text("✅ Magic complete!")
             progress_bar.progress(100)
             
-            # Clear progress indicators
-            import time
             time.sleep(0.5)
             progress_bar.empty()
             status_text.empty()
+            
+        except Exception as e:
+            st.error(f"❌ Error during processing: {str(e)}")
+            st.stop()
 
-        # Extract results
-        topic_semantics = result["topic_semantics"]
-        visual_aesthetic = result["visual_aesthetic"]
-        web_insight = result["web_insight"]
-        strategy = result["strategy"]
-        vision_used = result.get("vision_used", False)
+    # Extract results
+    topic_semantics = result.get("topic_semantics", {})
+    visual_aesthetic = result.get("visual_aesthetic", {})
+    web_insight = result.get("web_insight", {})
+    strategy = result.get("strategy", {})
+    vision_used = result.get("vision_used", False)
+    
+    # Vision feedback
+    if vision_used:
+        st.success("✅ AI Vision Model successfully analyzed your image!")
+        if result.get("vision_description"):
+            with st.expander("🔍 See AI Vision Analysis Details"):
+                st.write(result["vision_description"])
+    elif image_bytes:
+        vision_error = result.get("vision_error")
+        if vision_error:
+            st.warning(f"⚠️ Vision AI fallback: {vision_error}")
+            st.info("💡 **Tip:** If the model is loading, wait a minute and try again.")
 
-        # Show vision status
-        if vision_used:
-            st.success("✅ AI Vision Model analyzed your image automatically!")
-        else:
-            st.info("ℹ️ Using manual description (vision model not used)")
-
-        # Display results in tabs
-        tab1, tab2, tab3, tab4 = st.tabs(["📊 Analysis", "🎯 Strategy", "✍️ Content", "📄 Raw Data"])
+    # =========  DISPLAY RESULTS  =========
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "📊 Market Analysis",
+        "🎯 Audience Strategy",
+        "✍️ Creative Content",
+        "📄 Data View"
+    ])
+    
+    with tab1:
+        col1, col2 = st.columns(2)
         
-        with tab1:
-            col1, col2 = st.columns(2)
+        with col1:
+            st.subheader("🎨 Visual Palette")
+            colors = visual_aesthetic.get("colors", [])
+            style = visual_aesthetic.get("style_keywords", [])
+            mood = visual_aesthetic.get("mood", "N/A")
             
-            with col1:
-                st.subheader("🎨 Visual Aesthetic")
-                st.markdown(f"**Colors:** {', '.join(visual_aesthetic.get('colors', []))}")
-                st.markdown(f"**Style:** {', '.join(visual_aesthetic.get('style_keywords', []))}")
-                st.markdown(f"**Mood:** {visual_aesthetic.get('mood', 'N/A')}")
+            st.markdown(f"**Dominant Colors:** {', '.join(colors) if colors else 'N/A'}")
+            st.markdown(f"**Aesthetic Style:** {', '.join(style) if style else 'N/A'}")
+            st.markdown(f"**Mood/Feeling:** {mood}")
+        
+        with col2:
+            st.subheader("📝 Semantic Analysis")
+            main_theme = topic_semantics.get("main_theme", "N/A")
+            subthemes = topic_semantics.get("subthemes", [])
+            brand_tone = topic_semantics.get("brand_tone", "N/A")
             
-            with col2:
-                st.subheader("📝 Topic Semantics")
-                st.markdown(f"**Main Theme:** {topic_semantics.get('main_theme', 'N/A')}")
-                st.markdown(f"**Subthemes:** {', '.join(topic_semantics.get('subthemes', []))}")
-                st.markdown(f"**Brand Tone:** {topic_semantics.get('brand_tone', 'N/A')}")
-            
-            st.markdown("---")
-            
-            st.subheader("🌐 Market Intelligence")
-            st.write(web_insight.get("summary", "N/A"))
-            
-            col1, col2 = st.columns(2)
-            with col1:
-                st.markdown("**Key Trends:**")
-                for trend in web_insight.get("key_trends", []):
+            st.markdown(f"**Core Theme:** {main_theme}")
+            st.markdown(f"**Key Subthemes:** {', '.join(subthemes) if subthemes else 'N/A'}")
+            st.markdown(f"**Brand Voice:** {brand_tone}")
+        
+        st.markdown("---")
+        
+        st.subheader("🌐 Web Intelligence & Trends")
+        summary = web_insight.get("summary", "N/A")
+        st.write(summary)
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            st.markdown("**Hot Market Trends:**")
+            trends = web_insight.get("key_trends", [])
+            if trends:
+                for trend in trends:
                     st.markdown(f"- {trend}")
-            
-            with col2:
-                st.markdown(f"**Market Sentiment:** {web_insight.get('sentiment', 'N/A')}")
-                if web_insight.get("sources"):
-                    with st.expander("📚 Sources"):
-                        for url in web_insight["sources"]:
-                            st.markdown(f"- [{url}]({url})")
+            else:
+                st.markdown("- No specific trends detected.")
         
-        with tab2:
-            st.subheader("👥 Target Audience Persona")
-            aud = strategy["audience"]
+        with col2:
+            sentiment = web_insight.get("sentiment", "N/A")
+            st.markdown(f"**Overall Market Sentiment:** {sentiment.capitalize()}")
             
-            col1, col2 = st.columns(2)
-            with col1:
-                st.markdown(f"**Persona:** {aud.get('name', 'N/A')}")
-                st.markdown(f"**Demographics:** {aud.get('demographics', 'N/A')}")
-            with col2:
-                st.markdown(f"**Psychographics:** {aud.get('psychographics', 'N/A')}")
-            
-            st.markdown("**Key Needs:**")
-            for need in aud.get("needs", []):
+            sources = web_insight.get("sources", [])
+            if sources:
+                with st.expander("📚 View Sources"):
+                    for url in sources:
+                        st.markdown(f"- [{url}]({url})")
+    
+    with tab2:
+        st.subheader("👥 Target Audience Persona")
+        aud = strategy.get("audience", {})
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            st.markdown(f"**Persona Profile:** {aud.get('name', 'N/A')}")
+            st.markdown(f"**Demographics:** {aud.get('demographics', 'N/A')}")
+        with col2:
+            st.markdown(f"**Psychographics:** {aud.get('psychographics', 'N/A')}")
+        
+        st.markdown("**User Needs & Pain Points:**")
+        needs = aud.get("needs", [])
+        if needs:
+            for need in needs:
                 st.markdown(f"- {need}")
-            
-            st.markdown("**Best Channels:**")
-            for channel in aud.get("channels", []):
-                st.markdown(f"- {channel}")
         
-        with tab3:
-            col1, col2 = st.columns(2)
+        st.markdown("**Recommended Channels:**")
+        channels = aud.get("channels", [])
+        if channels:
+            st.info(", ".join(channels))
+    
+    with tab3:
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.subheader("🐦 Social Media Posts")
+            tweets = strategy.get("tweets", [])
+            if tweets:
+                for i, tweet in enumerate(tweets, 1):
+                    st.markdown(f"**Draft {i}:**")
+                    st.info(tweet)
+                    if st.button(f"📋 Copy Post {i}", key=f"copy_tweet_{i}"):
+                        st.code(tweet, language=None)
+            else:
+                st.warning("No social media content generated.")
+        
+        with col2:
+            st.subheader("📝 Blog Concept")
+            blog_title = strategy.get("blog_title", "N/A")
+            st.markdown(f"**Title:** {blog_title}")
             
-            with col1:
-                st.subheader("🐦 Social Media Posts")
-                for i, tweet in enumerate(strategy.get("tweets", []), 1):
-                    with st.container():
-                        st.markdown(f"**Tweet {i}:**")
-                        st.info(tweet)
-                        if st.button(f"📋 Copy Tweet {i}", key=f"copy_tweet_{i}"):
-                            st.code(tweet, language=None)
-            
-            with col2:
-                st.subheader("📝 Blog Concept")
-                st.markdown(f"**Title:** {strategy.get('blog_title', 'N/A')}")
-                st.markdown("**Outline:**")
-                for section in strategy.get("blog_outline", []):
+            st.markdown("**Key Outline:**")
+            outline = strategy.get("blog_outline", [])
+            if outline:
+                for section in outline:
                     st.markdown(f"- {section}")
-                
-                with st.expander("📄 Full Summary"):
-                    st.write(strategy.get("blog_summary", "N/A"))
             
-            st.markdown("---")
-            
-            st.subheader("🎬 Video Script")
-            st.markdown(f"**Title:** {strategy.get('video_script_title', 'N/A')}")
-            st.markdown("**Scenes:**")
-            for i, scene in enumerate(strategy.get("video_script_scenes", []), 1):
-                st.markdown(f"{i}. {scene}")
+            blog_summary = strategy.get("blog_summary", "N/A")
+            with st.expander("📄 View Full Concept Summary"):
+                st.write(blog_summary)
         
-        with tab4:
-            st.json(result)
-            
-            # Download option
-            json_str = json.dumps(result, indent=2)
-            st.download_button(
-                label="⬇️ Download Full Results (JSON)",
-                data=json_str,
-                file_name="ad_genie_output.json",
-                mime="application/json"
-            )
+        st.markdown("---")
+        st.subheader("🎬 Promotional Video Script")
+        video_title = strategy.get("video_script_title", "N/A")
+        st.markdown(f"**Video Title:** {video_title}")
+        
+        scenes = strategy.get("video_script_scenes", [])
+        if scenes:
+            for i, scene in enumerate(scenes, 1):
+                st.markdown(f"**Scene {i}:** {scene}")
+    
+    with tab4:
+        st.subheader("📦 Complete Pipeline Output (JSON)")
+        st.json(result)
+        
+        json_str = json.dumps(result, indent=2)
+        st.download_button(
+            label="⬇️ Download Strategy JSON",
+            data=json_str,
+            file_name="ad_genie_output.json",
+            mime="application/json"
+        )
 
-# Footer
+# =========  FOOTER  =========
 st.markdown("---")
 st.markdown(
     """
     <div style='text-align: center'>
-        <p>🧞‍♂️ <strong>Ad Genie</strong> - Powered by Free AI Models</p>
+        <p>🧞‍♂️ <strong>Ad Genie</strong> - Powered by Multi-Modal Generative AI</p>
         <p style='font-size: 0.8em; color: gray;'>
-            KMIT CSE Major Project 2025-26 | Team: K Saanvi, M Divya Bharathi, Arekanti Mercy, Chavan Supriya, Nenavath Sreelatha
+            © 2025-26 KMIT Major Project | Intelligent Campaign Creation
         </p>
     </div>
     """,
