@@ -3,6 +3,9 @@ import json
 import time
 import streamlit as st
 from PIL import Image
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # =========  ENVIRONMENT CHECK  =========
 HF_TOKEN = os.getenv("HF_TOKEN")
@@ -27,27 +30,111 @@ st.set_page_config(
 # =========  STYLING  =========
 st.markdown("""
     <style>
+    /* Dark Theme Global Overrides */
     .main {
-        background-color: #f5f7f9;
+        background-color: #0f172a;
+        color: #f8fafc;
     }
+    
+    /* Elegant Header */
+    h1 {
+        color: #ffffff !important;
+        font-weight: 800 !important;
+        padding-bottom: 1rem;
+    }
+    
+    /* Force all text to be light */
+    p, span, label, .stMarkdown, div[data-testid="stExpander"] p {
+        color: #e2e8f0 !important;
+    }
+
+    h2, h3 {
+        color: #cbd5e1 !important;
+    }
+    
+    /* Input Area - Deep Charcoal with Light Text */
+    .stTextArea textarea, .stTextInput input {
+        background-color: #1e293b !important;
+        color: #f8fafc !important;
+        border: 1px solid #334155 !important;
+        border-radius: 8px !important;
+    }
+
+    /* Form Container - Midnight Navy */
+    [data-testid="stForm"] {
+        border: 1px solid #334155;
+        border-radius: 12px;
+        background-color: #1e293b;
+        padding: 2.5rem;
+        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.4);
+    }
+    
+    /* Button - Vibrant Indigo Gradient */
     .stButton>button {
-        border-radius: 5px;
-        height: 3em;
         width: 100%;
+        border-radius: 8px;
+        font-weight: 700;
+        background: linear-gradient(90deg, #4f46e5 0%, #06b6d4 100%);
+        color: #ffffff !important;
+        border: none;
+        padding: 0.7rem;
+        transition: all 0.3s ease;
+        text-transform: uppercase;
+        letter-spacing: 1px;
     }
-    .stExpander {
-        border: 1px solid #e1e4e8;
-        border-radius: 5px;
+    
+    .stButton>button:hover {
+        background: linear-gradient(90deg, #6366f1 0%, #22d3ee 100%);
+        box-shadow: 0 0 20px rgba(79, 70, 229, 0.4);
+        transform: translateY(-1px);
+    }
+
+    /* Sidebar Refinement */
+    [data-testid="stSidebar"] {
+        background-color: #020617 !important;
+    }
+
+    /* Tabs - Clean Dark Look */
+    .stTabs [data-baseweb="tab-list"] {
+        background-color: transparent;
+    }
+    .stTabs [data-baseweb="tab"] {
+        color: #94a3b8 !important;
+    }
+    .stTabs [aria-selected="true"] {
+        color: #6366f1 !important;
+    }
+
+    /* Expander/Cards */
+    div[data-testid="stExpander"] {
+        background-color: #0f172a !important;
+        border: 1px solid #334155 !important;
+    }
+
+    /* Magic Word Styling */
+    .magic-word {
+        font-family: 'Comic Sans MS', 'Chalkboard SE', 'Comic Neue', sans-serif;
+        background: linear-gradient(90deg, #f43f5e 0%, #d946ef 50%, #8b5cf6 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        font-weight: 900;
+        text-shadow: 0px 0px 15px rgba(217, 70, 239, 0.5);
+        font-style: italic;
     }
     </style>
     """, unsafe_allow_html=True)
 
 # =========  HEADER  =========
-st.title("🧞‍♂️ Ad Genie: Where Marketing Meets Magic")
 st.markdown("""
-Ad Genie is a multi-modal AI agent designed to automate the generation of marketing campaigns. 
-Simply upload a product image and describe your campaign goals, and the genie will do the rest!
-""")
+<div style='text-align: center;'>
+    <h1>🧞‍♂️ Ad Genie</h1>
+    <h3>Where Marketing Meets <span class='magic-word'>Magic ✨</span></h3>
+    <p style='margin-top: 1rem;'>
+        Ad Genie is a multi-modal AI agent designed to automate the generation of marketing campaigns.<br>
+        Simply upload a product image and describe your campaign goals, and the genie will do the rest!
+    </p>
+</div>
+""", unsafe_allow_html=True)
 
 # =========  SIDEBAR SETTINGS  =========
 with st.sidebar:

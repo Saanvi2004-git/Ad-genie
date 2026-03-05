@@ -3,3 +3,7 @@ streamlit>=1.32.0
    duckduckgo-search>=6.2.0
    Pillow>=10.0.0
    requests>=2.31.0
+fastapi
+uvicorn
+python-multipart
+python-dotenv
